@@ -51,9 +51,9 @@ h1{font-size:19px;line-height:1.35;font-weight:700;letter-spacing:-.3px;margin:0
 .section-caption>span:first-child{font-size:12px;font-weight:700;color:#e9edf5}
 .live-mark{display:flex;align-items:center;gap:6px;color:#8d9bab;font-size:10px}
 .live-mark i,.footer-dot{width:6px;height:6px;border-radius:50%;background:#4bc991;box-shadow:0 0 9px #4bc99170}
-.rates-list{display:flex;flex:1;min-height:0;flex-direction:column;gap:8px}
+.rates-list{display:flex;flex:1;min-height:0;min-width:0;flex-direction:column;gap:8px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
 .rate-card{
-  display:flex;flex:1;min-height:0;flex-direction:column;justify-content:center;
+  display:flex;flex:1 0 132px;min-height:132px;min-width:0;flex-direction:column;justify-content:center;
   padding:7px 10px 7px;border:1px solid rgba(255,255,255,.085);border-radius:17px;
   background:linear-gradient(135deg,rgba(255,255,255,.065),rgba(255,255,255,.022));
   box-shadow:inset 0 1px 0 rgba(255,255,255,.025);
@@ -74,7 +74,7 @@ h1{font-size:19px;line-height:1.35;font-weight:700;letter-spacing:-.3px;margin:0
 .quote-value span{font-size:10px;color:#9da8b8}
 .quote-value strong{font-size:20px;font-weight:700;letter-spacing:-.35px;font-variant-numeric:tabular-nums;color:#f8f9fc;white-space:nowrap}
 .quote-divider{height:24px;background:#ffffff18}
-.rate-card[data-card="usd"],.rate-card[data-card="sar"]{flex:1}
+.rate-card[data-card="usd"],.rate-card[data-card="sar"]{flex:1 0 132px;min-height:132px}
 .purchase-calculator{flex:none;margin:0 0 4px;padding:4px 7px;border:1px solid color-mix(in srgb,var(--accent) 19%,transparent);border-radius:11px;background:linear-gradient(120deg,var(--accent-soft),rgba(255,255,255,.018))}
 .calculator-heading{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:3px}
 .calculator-heading label{font-size:9px;font-weight:700;color:#dbe4f0}
@@ -179,3 +179,23 @@ h1{font-size:19px;line-height:1.35;font-weight:700;letter-spacing:-.3px;margin:0
 ::-webkit-scrollbar{width:0;height:0;display:none}
 
 .updates-block{display:flex;flex-direction:column;gap:9px}.update-state{white-space:pre-wrap;line-height:1.6;margin-top:0;max-height:88px;overflow:hidden}.updates-block [hidden]{display:none!important}
+
+/* Compact windows keep cards readable and scroll the rate list instead of overlapping content. */
+.window-header,.section-caption,.app-footer{flex:0 0 auto}
+@media(max-height:700px){
+  .window-shell{padding:10px 10px 9px}
+  .window-header{min-height:46px;margin-bottom:8px}
+  .brand-mark{width:36px;height:36px}
+  .rates-list{gap:6px}
+  .rate-card,.rate-card[data-card="usd"],.rate-card[data-card="sar"]{
+    flex:1 0 124px;min-height:124px;padding:7px 9px
+  }
+  .card-heading{margin-bottom:4px}
+  .quote-values{margin-bottom:3px}
+  .quote-value strong{font-size:16px}
+  .purchase-calculator{padding:4px 6px;margin-bottom:4px}
+  .calculator-heading{margin-bottom:3px}
+  .calculator-input{height:25px}
+  .card-footer{padding-top:3px;font-size:8px}
+  .app-footer{padding-top:7px}
+}

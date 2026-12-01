@@ -1,6 +1,6 @@
 import "./style.css";
 import { invoke } from "@tauri-apps/api/core";
-import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
+import { availableMonitors, getCurrentWindow, LogicalSize, PhysicalPosition, primaryMonitor } from "@tauri-apps/api/window";
 import { check } from "@tauri-apps/plugin-updater";
 
 type Quote = {
@@ -17,6 +17,8 @@ const PREF_KEY = "egypt-rates.preferences.v1";
 const defaultPreferences: Preferences = { opacity: 92, hue: 195, alwaysOnTop: true };
 type WindowSize = { width: number; height: number };
 const WINDOW_SIZE_KEY = "egypt-rates.window-size.v1";
+const WINDOW_POSITION_KEY = "egypt-rates.window-position.v1";
+type WindowPosition = { x: number; y: number };
 const CALCULATOR_VALUES_KEY = "egypt-rates.calculator-values.v1";
 type CalculatorKey = "usd" | "sar" | "gold24" | "gold21";
 type CalculatorValues = Record<CalculatorKey, string>;
@@ -24,6 +26,7 @@ const DEFAULT_WINDOW_SIZE: WindowSize = { width: 420, height: 780 };
 const WINDOW_SIZE_LIMITS = { minWidth: 350, maxWidth: 680, minHeight: 580, maxHeight: 1000 };
 const currentWindow = getCurrentWindow();
 let windowSizeSaveTimer: number | null = null;
+let windowPositionSaveTimer: number | null = null;
 
 function loadPreferences(): Preferences {
   try {
@@ -147,6 +150,86 @@ async function restoreAndWatchWindowSize() {
     });
   } catch {
     // Resize itself remains available even if persistence listeners cannot be attached.
+  }
+}
+
+function loadSavedWindowPosition(): WindowPosition | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(WINDOW_POSITION_KEY) ?? "null") as Partial<WindowPosition> | null;
+    const x = Number(saved?.x);
+    const y = Number(saved?.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 100_000 || Math.abs(y) > 100_000) return null;
+    return { x: Math.round(x), y: Math.round(y) };
+  } catch {
+    return null;
+  }
+}
+
+async function saveCurrentWindowPosition(position?: WindowPosition) {
+  try {
+    const current = position ?? await currentWindow.outerPosition();
+    if (!Number.isFinite(current.x) || !Number.isFinite(current.y)) return;
+    localStorage.setItem(WINDOW_POSITION_KEY, JSON.stringify({
+      x: Math.round(current.x),
+      y: Math.round(current.y)
+    }));
+  } catch {
+    // A transient native window event must never interrupt the rates interface.
+  }
+}
+
+function clampPosition(value: number, min: number, max: number): number {
+  const lower = Math.min(min, max);
+  const upper = Math.max(min, max);
+  return Math.round(Math.min(upper, Math.max(lower, value)));
+}
+
+async function restoreAndWatchWindowPosition() {
+  const savedPosition = loadSavedWindowPosition();
+
+  if (savedPosition) {
+    try {
+      const monitors = await availableMonitors();
+      if (monitors.length > 0) {
+        const windowSize = await currentWindow.outerSize();
+        const visibleWidth = Math.min(100, windowSize.width);
+        const visibleHeader = Math.min(64, windowSize.height);
+        const matchingMonitor = monitors.find((monitor) =>
+          savedPosition.x >= monitor.position.x - windowSize.width + visibleWidth
+          && savedPosition.x <= monitor.position.x + monitor.size.width - visibleWidth
+          && savedPosition.y >= monitor.position.y
+          && savedPosition.y <= monitor.position.y + monitor.size.height - visibleHeader
+        );
+        const monitor = matchingMonitor ?? await primaryMonitor() ?? monitors[0];
+        const x = clampPosition(
+          savedPosition.x,
+          monitor.position.x - windowSize.width + visibleWidth,
+          monitor.position.x + monitor.size.width - visibleWidth
+        );
+        const y = clampPosition(
+          savedPosition.y,
+          monitor.position.y,
+          monitor.position.y + monitor.size.height - visibleHeader
+        );
+        await currentWindow.setPosition(new PhysicalPosition(x, y));
+      } else {
+        await currentWindow.setPosition(new PhysicalPosition(savedPosition.x, savedPosition.y));
+      }
+    } catch {
+      // Keep the configured default position if the saved monitor is unavailable.
+    }
+  }
+
+  try {
+    await currentWindow.onMoved(({ payload }) => {
+      if (windowPositionSaveTimer !== null) window.clearTimeout(windowPositionSaveTimer);
+      windowPositionSaveTimer = window.setTimeout(() => {
+        windowPositionSaveTimer = null;
+        void saveCurrentWindowPosition(payload);
+      }, 180);
+    });
+  } catch {
+    // Window movement remains available if persistence listeners cannot be attached.
   }
 }
 
@@ -339,11 +422,16 @@ async function toggleAutoStart() {
   }
 }
 
-function purchaseTotal(id: CalculatorKey, buy: number | null): number | null {
+function calculatorUnitPrice(id: CalculatorKey, quote: Quote): number | null {
+  return id === "gold24" || id === "gold21" ? quote.sell : quote.buy;
+}
+
+function calculationTotal(id: CalculatorKey, quote: Quote): number | null {
+  const unitPrice = calculatorUnitPrice(id, quote);
   const rawQuantity = calculatorValues[id].trim();
-  if (buy === null || rawQuantity === "") return null;
+  if (unitPrice === null || rawQuantity === "") return null;
   const quantity = Number(rawQuantity);
-  return Number.isFinite(quantity) && quantity >= 0 ? buy * quantity : null;
+  return Number.isFinite(quantity) && quantity >= 0 ? unitPrice * quantity : null;
 }
 
 function calculationPanel(id: CalculatorKey, quote: Quote) {
@@ -353,7 +441,7 @@ function calculationPanel(id: CalculatorKey, quote: Quote) {
     <div class="purchase-calculator">
       <div class="calculator-heading">
         <label for="${id}-quantity">${isGold ? "حساب قيمة الذهب" : "حساب قيمة الشراء"}</label>
-        <span>${isGold ? "سعر شراء الجرام × الجرامات" : "سعر الشراء × الكمية"}</span>
+        <span>${isGold ? "سعر بيع الجرام × الجرامات" : "سعر الشراء × الكمية"}</span>
       </div>
       <div class="calculator-row">
         <input
@@ -371,7 +459,7 @@ function calculationPanel(id: CalculatorKey, quote: Quote) {
         />
         <div class="calculator-output" aria-live="polite">
           <span>الإجمالي (جنيه)</span>
-          <strong id="${id}-total">${money(purchaseTotal(id, quote.buy))}</strong>
+          <strong id="${id}-total">${money(calculationTotal(id, quote))}</strong>
         </div>
       </div>
     </div>`;
@@ -486,7 +574,7 @@ function render() {
         <div class="startup-state" id="autostart-state">التحقق من الحالة…</div>
         <div class="settings-divider"></div>
         <div class="updates-block">
-          <div class="startup-copy"><strong>تحديثات التطبيق</strong><span>الإصدار الحالي 0.2.8 — تنزيل التحديثات وتثبيتها من داخل البرنامج</span></div>
+          <div class="startup-copy"><strong>تحديثات التطبيق</strong><span>الإصدار الحالي 0.2.9 — تنزيل التحديثات وتثبيتها من داخل البرنامج</span></div>
           <button id="check-updates" class="size-control" type="button">تحقق من التحديثات</button>
           <div class="startup-state update-state" id="update-state">لم يتم التحقق بعد</div>
           <button id="install-update" class="refresh-button" type="button" hidden>تنزيل وتثبيت التحديث</button>
@@ -521,7 +609,7 @@ function render() {
       }
       const quote = latestRates?.[id] ?? unavailable("البنك الأهلي المصري");
       const output = document.querySelector<HTMLElement>(`#${id}-total`);
-      if (output) output.textContent = money(purchaseTotal(id, quote.buy));
+      if (output) output.textContent = money(calculationTotal(id, quote));
     });
   });
   document.querySelector("#opacity-slider")?.addEventListener("input", (event) => {
@@ -625,6 +713,7 @@ function enableAnywhereDragging() {
 
 void applyAlwaysOnTop();
 void restoreAndWatchWindowSize();
+void restoreAndWatchWindowPosition();
 enableAnywhereDragging();
 render();
 void refresh();

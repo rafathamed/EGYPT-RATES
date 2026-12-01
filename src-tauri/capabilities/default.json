@@ -12,6 +12,7 @@
     "core:window:allow-set-size",
     "core:window:allow-set-always-on-top",
     "core:window:allow-start-resize-dragging",
-    "updater:default"
+    "updater:default",
+    "core:window:allow-set-position"
   ]
 }
